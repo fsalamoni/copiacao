@@ -1,355 +1,217 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { createPageUrl } from './utils';
-import { useAuth } from '@/lib/FirebaseAuthContext';
-import { useOrganizations, useNotifications } from '@/hooks/useFirestore';
-import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
-import { useFlag } from '@/lib/FeatureFlagsContext';
-import { FEATURE_FLAGS } from '@/constants/featureFlags';
-import { getOrganizationTabs } from '@/lib/organizationModules';
-import { hasAnyAdminPermission } from '@/constants/orgPermissions';
-import { useEntityTypes } from '@/hooks/useCustomEntities';
-import { formatPersonName } from '@/utils/nameUtils';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '@/lib/AuthContext';
+import { cn } from '@/lib/utils';
 import {
   LayoutDashboard,
-  User,
-  Building2,
+  FolderKanban,
+  Users,
+  Settings,
   HelpCircle,
-  FileText,
   LogOut,
-  Bell,
   Menu,
   X,
-  ShieldCheck
+  ChevronLeft,
+  User,
+  Building2,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
 
-import { useLocation } from 'react-router-dom';
-
-const publicPages = ['Landing', 'Help', 'Terms'];
+const navigation = [
+  { name: 'Dashboard', href: '/Dashboard', icon: LayoutDashboard },
+  { name: 'Processos', href: '/Organization', icon: FolderKanban },
+  { name: 'Equipe', href: '/Admin', icon: Users },
+  { name: 'Perfil', href: '/Profile', icon: User },
+  { name: 'Configurações', href: '/Organization', icon: Settings },
+  { name: 'Ajuda', href: '/Help', icon: HelpCircle },
+];
 
 export default function Layout({ children, currentPageName }) {
-  const location = useLocation();
-  const searchParams = new URLSearchParams(location.search);
-  const activeOrgId = searchParams.get('id');
-  const activeTab = searchParams.get('tab') || 'info';
-
-  const { user, userProfile, signOut, isAuthenticated } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const isPublicPage = publicPages.includes(currentPageName);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, signOut } = useAuth();
 
-  // Fetch user organizations
-  const { organizations } = useOrganizations(user?.uid);
-
-  /* Notifications Hook */
-  const { notifications } = useNotifications();
-
-  /* Super-admin de plataforma (controla a página Administração & Custos) */
-  const { isPlatformAdmin } = usePlatformAdmin();
-
-  /* Páginas/processos personalizados (liga/desliga de módulos por órgão) */
-  const customEntitiesOn = useFlag(FEATURE_FLAGS.CUSTOM_ENTITIES.key);
-
-  /* Tipos de entidade personalizados do órgão ativo (só quando a flag liga). */
-  const { entityTypes: activeOrgCustomTypes } = useEntityTypes(
-    customEntitiesOn ? activeOrgId : null
-  );
-
-  const handleLogout = async () => {
-    await signOut();
-    window.location.href = createPageUrl('Landing');
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+      navigate('/Landing');
+    } catch (error) {
+      console.error('Erro ao sair:', error);
+    }
   };
 
-  if (isPublicPage) {
-    return <>{children}</>;
-  }
-
-  if (!isAuthenticated || !user) {
-    return <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">{children}</div>;
-  }
-
-  // Display Name logic (Profile > Auth > Email)
-  const rawDisplayName = userProfile?.platform_name || user?.displayName || user?.email?.split('@')[0] || 'Usuário';
-  const displayName = formatPersonName(rawDisplayName);
-  const displayEmail = userProfile?.email || user?.email;
-  const initial = displayName?.[0]?.toUpperCase() || 'U';
+  const isActive = (href) => {
+    if (href === '/Dashboard') {
+      return location.pathname === '/' || location.pathname === '/Dashboard';
+    }
+    return location.pathname === href;
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">
-      {/* Mobile Header */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 z-50">
-        <h1 className="text-xl font-bold text-slate-800">Processos</h1>
-        <div className="flex items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="relative">
-                <Bell className="w-5 h-5" />
-                {notifications.length > 0 && (
-                  <Badge className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 bg-red-500">
-                    {notifications.length}
-                  </Badge>
-                )}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-80">
-              <div className="p-2 font-semibold">Notificações</div>
-              <DropdownMenuSeparator />
-              {notifications.length === 0 ? (
-                <div className="p-4 text-center text-sm text-slate-500">Nenhuma notificação</div>
-              ) : (
-                notifications.slice(0, 5).map(notif => (
-                  <DropdownMenuItem key={notif.id} className="flex-col items-start p-3 cursor-pointer hover:bg-slate-50">
-                    <div className="font-medium text-sm text-slate-900">{notif.title}</div>
-                    <div className="text-xs text-slate-500 mt-1">{notif.message}</div>
-                    <div className="text-[10px] text-slate-400 mt-2 w-full text-right">
-                      {new Date(notif.created_at?.seconds * 1000).toLocaleString()}
-                    </div>
-                  </DropdownMenuItem>
-                ))
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button variant="ghost" size="icon" onClick={() => setSidebarOpen(!sidebarOpen)}>
-            {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </Button>
-        </div>
-      </div>
+    <div className="min-h-screen bg-slate-50">
+      {/* Mobile sidebar backdrop */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
       {/* Sidebar */}
-      <aside className={`
-        fixed top-0 left-0 h-full w-64 bg-white border-r border-slate-200 
-        transform transition-transform duration-200 ease-in-out z-40
-        lg:translate-x-0
-        ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
-      `}>
-        <div className="flex flex-col h-full">
-          {/* Logo */}
-          <div className="h-16 flex items-center px-6 border-b border-slate-200">
-            <h1 className="text-xl font-bold bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">
-              Consultas CAO
-            </h1>
-          </div>
-
-          {/* Navigation */}
-          <nav className="flex-1 overflow-y-auto p-4">
-            <div className="space-y-1">
-              <NavItem
-                to="Dashboard"
-                icon={LayoutDashboard}
-                label="Início"
-                active={currentPageName === 'Dashboard'}
-                onClick={() => setSidebarOpen(false)}
-              />
-              <NavItem
-                to="Profile"
-                icon={User}
-                label="Meu Perfil"
-                active={currentPageName === 'Profile'}
-                onClick={() => setSidebarOpen(false)}
-              />
-            </div>
-
-            {/* Organizations Section */}
-            {organizations.length > 0 && (
-              <>
-                <div className="mt-6 mb-2 px-3">
-                  <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Órgãos
-                  </h3>
-                </div>
-                <div className="space-y-1">
-                  {organizations.map(org => {
-                    const isOrgActive = currentPageName === 'Organization' && activeOrgId === org.id;
-
-                    return (
-                      <div key={org.id}>
-                        <NavItem
-                          to="Organization"
-                          params={`?id=${org.id}`}
-                          icon={Building2}
-                          label={org.name}
-                          active={isOrgActive}
-                          onClick={() => setSidebarOpen(false)}
-                          badge={org.userRole === 'creator' ? 'Criador' : null}
-                        />
-
-                        {/* Sub-navigation for active organization */}
-                        {isOrgActive && (
-                          <div className="mt-1 ml-4 pl-4 border-l border-slate-200 space-y-1">
-                            {getOrganizationTabs(org, { customEntitiesOn, customTypes: isOrgActive ? activeOrgCustomTypes : [] })
-                              .filter((tab) => !tab.creatorOnly || org.userRole === 'creator' || hasAnyAdminPermission({ role: org.userRole, permissions: org.userPermissions }))
-                              .map((tab) => {
-                                const TabIcon = tab.icon;
-                                return (
-                                  <SubNavItem
-                                    key={tab.key}
-                                    to="Organization"
-                                    params={`?id=${org.id}&tab=${tab.key}`}
-                                    icon={TabIcon}
-                                    label={tab.label}
-                                    active={activeTab === tab.key}
-                                    onClick={() => setSidebarOpen(false)}
-                                  />
-                                );
-                              })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            <div className="mt-6 space-y-1">
-              {isPlatformAdmin && (
-                <NavItem
-                  to="Admin"
-                  icon={ShieldCheck}
-                  label="Administração & Custos"
-                  active={currentPageName === 'Admin'}
-                  onClick={() => setSidebarOpen(false)}
-                />
-              )}
-              <NavItem
-                to="Help"
-                icon={HelpCircle}
-                label="Ajuda"
-                active={currentPageName === 'Help'}
-                onClick={() => setSidebarOpen(false)}
-              />
-              <NavItem
-                to="Terms"
-                icon={FileText}
-                label="Termos de Uso"
-                active={currentPageName === 'Terms'}
-                onClick={() => setSidebarOpen(false)}
-              />
-            </div>
-          </nav>
-
-          {/* User Section */}
-          <div className="p-4 border-t border-slate-200">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3 flex-1 min-w-0">
-                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-violet-500 flex items-center justify-center text-white font-semibold shadow-sm">
-                  {initial}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-700 truncate">{displayName}</p>
-                  <p className="text-xs text-slate-500 truncate" title={displayEmail}>{displayEmail}</p>
-                </div>
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex flex-col bg-white border-r border-slate-200 transition-all duration-300',
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
+          sidebarCollapsed ? 'lg:w-20' : 'lg:w-72'
+        )}
+      >
+        {/* Logo */}
+        <div className="flex items-center justify-between h-16 px-6 border-b border-slate-200">
+          {!sidebarCollapsed && (
+            <Link to="/Dashboard" className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center">
+                <Building2 className="w-5 h-5 text-white" />
               </div>
-              <Button variant="ghost" size="icon" onClick={handleLogout} className="shrink-0 text-slate-400 hover:text-red-600 hover:bg-red-50">
-                <LogOut className="w-4 h-4" />
-              </Button>
+              <span className="text-lg font-semibold text-slate-900">Consultas CAO</span>
+            </Link>
+          )}
+          {sidebarCollapsed && (
+            <div className="w-10 h-10 rounded-lg gradient-primary flex items-center justify-center mx-auto">
+              <Building2 className="w-6 h-6 text-white" />
             </div>
-          </div>
+          )}
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden p-2 rounded-lg hover:bg-slate-100 transition-smooth"
+            aria-label="Fechar menu"
+          >
+            <X className="w-5 h-5 text-slate-600" />
+          </button>
+          <button
+            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            className="hidden lg:flex p-2 rounded-lg hover:bg-slate-100 transition-smooth"
+            aria-label={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+          >
+            <ChevronLeft
+              className={cn(
+                'w-5 h-5 text-slate-600 transition-transform',
+                sidebarCollapsed && 'rotate-180'
+              )}
+            />
+          </button>
+        </div>
+
+        {/* Navigation */}
+        <nav className="flex-1 overflow-y-auto px-4 py-6">
+          <ul className="space-y-1">
+            {navigation.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item.href);
+              return (
+                <li key={item.name}>
+                  <Link
+                    to={item.href}
+                    className={cn(
+                      'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-smooth',
+                      active
+                        ? 'bg-primary text-white shadow-soft'
+                        : 'text-slate-700 hover:bg-slate-100',
+                      sidebarCollapsed && 'justify-center'
+                    )}
+                    title={sidebarCollapsed ? item.name : undefined}
+                  >
+                    <Icon className="w-5 h-5 flex-shrink-0" />
+                    {!sidebarCollapsed && <span>{item.name}</span>}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        {/* User section */}
+        <div className="border-t border-slate-200 p-4">
+          {!sidebarCollapsed && user && (
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-primary/70 flex items-center justify-center text-white font-semibold">
+                {user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || 'U'}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-slate-900 truncate">
+                  {user.displayName || 'Usuário'}
+                </p>
+                <p className="text-xs text-slate-500 truncate">{user.email}</p>
+              </div>
+            </div>
+          )}
+          <button
+            onClick={handleSignOut}
+            className={cn(
+              'flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 transition-smooth',
+              sidebarCollapsed && 'justify-center'
+            )}
+            title={sidebarCollapsed ? 'Sair' : undefined}
+          >
+            <LogOut className="w-5 h-5 flex-shrink-0" />
+            {!sidebarCollapsed && <span>Sair</span>}
+          </button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <div className="lg:ml-64 min-h-screen">
-        {/* Top Bar - Desktop */}
-        <div className="hidden lg:flex h-16 bg-white/80 backdrop-blur-sm border-b border-slate-200 items-center justify-between px-6 sticky top-0 z-30">
-          <h2 className="text-lg font-semibold text-slate-800">
-            {currentPageName === 'Dashboard' ? 'Painel de Consultas' :
-              currentPageName === 'Profile' ? 'Meu Perfil' :
-                currentPageName === 'Organization' ? 'Órgão' :
-                  currentPageName}
-          </h2>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="relative">
-                <Bell className="w-5 h-5" />
-                {notifications.length > 0 && (
-                  <Badge className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 bg-red-500">
-                    {notifications.length}
-                  </Badge>
-                )}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-80">
-              <div className="p-2 font-semibold">Notificações</div>
-              <DropdownMenuSeparator />
-              {notifications.length === 0 ? (
-                <div className="p-4 text-center text-sm text-slate-500">Nenhuma notificação</div>
-              ) : (
-                notifications.slice(0, 5).map(notif => (
-                  <DropdownMenuItem key={notif.id} className="flex-col items-start p-3">
-                    <div className="font-medium text-sm">{notif.title}</div>
-                    <div className="text-xs text-slate-500">{notif.message}</div>
-                  </DropdownMenuItem>
-                ))
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+      {/* Main content */}
+      <div
+        className={cn(
+          'transition-all duration-300',
+          sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-72'
+        )}
+      >
+        {/* Mobile header */}
+        <header className="lg:hidden sticky top-0 z-30 flex items-center h-16 px-4 bg-white border-b border-slate-200">
+          <button
+            onClick={() => setSidebarOpen(true)}
+            className="p-2 rounded-lg hover:bg-slate-100 transition-smooth"
+            aria-label="Abrir menu"
+          >
+            <Menu className="w-6 h-6 text-slate-600" />
+          </button>
+          <div className="ml-4 flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center">
+              <Building2 className="w-5 h-5 text-white" />
+            </div>
+            <span className="text-lg font-semibold text-slate-900">Consultas CAO</span>
+          </div>
+        </header>
 
-        {/* Page Content */}
-        <main className="p-6 mt-16 lg:mt-0">
+        {/* Page content */}
+        <main className="min-h-[calc(100vh-4rem)] lg:min-h-screen">
           {children}
         </main>
       </div>
 
-      {/* Mobile Overlay */}
-      {sidebarOpen && (
-        <div
-          className="lg:hidden fixed inset-0 bg-black/50 z-30"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+      {/* Mobile bottom navigation */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200">
+        <ul className="flex items-center justify-around h-16">
+          {navigation.slice(0, 5).map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item.href);
+            return (
+              <li key={item.name}>
+                <Link
+                  to={item.href}
+                  className={cn(
+                    'flex flex-col items-center gap-1 px-3 py-2 rounded-lg transition-smooth',
+                    active ? 'text-primary' : 'text-slate-600'
+                  )}
+                >
+                  <Icon className="w-5 h-5" />
+                  <span className="text-xs font-medium">{item.name}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
     </div>
-  );
-}
-
-function NavItem({ to, params = '', icon: Icon, label, active, badge, onClick }) {
-  return (
-    <Link
-      to={createPageUrl(to) + params}
-      onClick={onClick}
-      className={`
-        flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all
-        ${active
-          ? 'bg-gradient-to-r from-indigo-500 to-violet-500 text-white shadow-md'
-          : 'text-slate-700 hover:bg-slate-100'
-        }
-      `}
-    >
-      <Icon className="w-5 h-5 shrink-0" />
-      <span className="text-sm font-medium flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{label}</span>
-      {badge && !active && (
-        <Badge variant="secondary" className="text-[10px] px-1 h-4">
-          {badge}
-        </Badge>
-      )}
-    </Link>
-  );
-}
-
-function SubNavItem({ to, params = '', icon: Icon, label, active, onClick }) {
-  return (
-    <Link
-      to={createPageUrl(to) + params}
-      onClick={onClick}
-      className={`
-        flex items-center gap-2.5 px-3 py-1.5 rounded-md transition-all text-xs
-        ${active
-          ? 'bg-slate-100 text-primary font-semibold'
-          : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
-        }
-      `}
-    >
-      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-primary' : ''}`} />
-      <span className="truncate">{label}</span>
-    </Link>
   );
 }
